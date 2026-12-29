@@ -185,7 +185,13 @@ async fn main() -> ExitCode {
                 Command::Revoke { key } => operator::revoke(&config, key).await,
                 Command::Compact => operator::compact(&config).await,
                 Command::Empty { layer } => operator::empty(&config, layer).await,
-                Command::Repack(options) => options.run(&config).await,
+                Command::Repack(options) => {
+                    if let Err(error) = options.run(&config).await {
+                        eprintln!("Repack: {error:#}");
+                        return ExitCode::FAILURE;
+                    }
+                    Ok(())
+                }
                 Command::Layers {
                     disk: Some(disk),
                     places: true,

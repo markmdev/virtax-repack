@@ -14,19 +14,19 @@ def device(serial, flags):
     matches = [p for p in Path('/sys/block').glob('vd*')
                if (p / 'serial').read_text().strip() == serial]
     if len(matches) != 1:
-        raise RuntimeError(f'expected one {serial} disk')
+        raise SystemExit(f'expected one {serial} disk')
     disk, = matches
     if list(disk.glob('*/partition')) or list((disk / 'holders').iterdir()):
-        raise RuntimeError(f'{serial} has partitions or holders')
+        raise SystemExit(f'{serial} has partitions or holders')
     number = (disk / 'dev').read_text().strip()
     if any(line.split()[2] == number for line in Path('/proc/self/mountinfo').read_text().splitlines()):
-        raise RuntimeError(f'{serial} is mounted')
+        raise SystemExit(f'{serial} is mounted')
     fd = os.open('/dev/' + disk.name, flags | os.O_EXCL | os.O_NOFOLLOW)
     st = os.fstat(fd)
     if not stat.S_ISBLK(st.st_mode) or f'{os.major(st.st_rdev)}:{os.minor(st.st_rdev)}' != number:
-        raise RuntimeError(f'wrong device for {serial}')
+        raise SystemExit(f'wrong device for {serial}')
     if os.lseek(fd, 0, os.SEEK_END) != size:
-        raise RuntimeError(f'wrong size for {serial}')
+        raise SystemExit(f'wrong size for {serial}')
     return fd
 
 
@@ -37,7 +37,7 @@ def copy(source, stage):
             n = min(chunk, size - start)
             for fd, buf in ((source, new), (stage, old)):
                 if os.preadv(fd, [memoryview(buf)[:n]], start) != n:
-                    raise RuntimeError(f'short read at {start}')
+                    raise SystemExit(f'short read at {start}')
             if new[:n] == old[:n]:
                 continue
             for pos in range(0, n, block):
@@ -45,7 +45,7 @@ def copy(source, stage):
                 if data == old[pos:pos + block]:
                     continue
                 if os.pwrite(stage, memoryview(new)[pos:pos + block], start + pos) != block:
-                    raise RuntimeError(f'short write at {start + pos}')
+                    raise SystemExit(f'short write at {start + pos}')
                 written += block
                 if not any(data):
                     zeros += block
@@ -60,7 +60,7 @@ def compare(source, stage):
         expected = os.pread(source, n, start)
         actual = os.pread(stage, n, start)
         if len(expected) != n or expected != actual:
-            raise RuntimeError(f'reopened disks differ in range [{start}, {start + n})')
+            raise SystemExit(f'reopened disks differ in range [{start}, {start + n})')
         digest.update(actual)
     return f'SHA-256 {digest.hexdigest()}'
 

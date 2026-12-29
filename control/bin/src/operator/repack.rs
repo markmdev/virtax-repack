@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -32,10 +33,13 @@ fn vx(args: &[&str]) -> Result<String> {
         .output()
         .context("run vx from PATH")?;
     if !output.status.success() {
-        bail!(
-            "vx failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+        if let Ok(error) = serde_json::from_slice::<Value>(&output.stderr)
+            && let Some(reason) = error["reason"].as_str()
+        {
+            bail!("{reason}");
+        }
+        let message = String::from_utf8_lossy(&output.stderr);
+        bail!("vx failed: {}", message.trim());
     }
     Ok(String::from_utf8(output.stdout)?)
 }
@@ -43,6 +47,15 @@ fn vx(args: &[&str]) -> Result<String> {
 fn json(args: &[&str]) -> Result<Value> {
     let text = vx(&[&["--json"][..], args].concat())?;
     serde_json::from_str(&text).context("expected a JSON response from vx")
+}
+
+fn pool_used() -> Result<u64> {
+    json(&["cluster", "pool"])?["volumes"]
+        .as_array()
+        .context("missing pool volumes")?
+        .iter()
+        .map(|v| v["used"].as_u64().context("missing pool usage"))
+        .sum()
 }
 
 fn id(value: Value) -> Result<String> {
@@ -74,7 +87,7 @@ fn frozen(volume: &VolumeLook) -> Vec<String> {
 }
 
 fn persisted(volume: &VolumeLook) -> Result<()> {
-    for worker in [&volume.open, &volume.held].into_iter().flatten() {
+    if let Some(worker) = volume.open.as_ref().or(volume.held.as_ref()) {
         bail!("{} is open or held by {worker}", volume.name);
     }
     for layer in &volume.chain {
@@ -238,12 +251,31 @@ impl Options {
             json(&["disk", "get", &self.base])?["frozen"] == true,
             "--base must name a point's frozen disk"
         );
-        let owner = look(config, &self.disk).await?;
-        let base = look(config, &self.base).await?;
-        persisted(&owner)?;
-        persisted(&base)?;
-        let was = frozen(&owner);
-        let prefix = frozen(&base);
+        let helper = json(&["disk", "get", &self.helper])?;
+        ensure!(
+            helper["ready"] == true
+                && helper["says"]["image"].is_string()
+                && self.helper != self.disk
+                && self.helper != self.base,
+            "choose a separate, ready Python 3 OCI disk for --helper"
+        );
+        let volumes = nodes(config)?
+            .volumes(VolumesRequest { of: None })
+            .await?
+            .into_inner()
+            .volumes;
+        let get = |disk: &str| {
+            volumes
+                .iter()
+                .find(|v| v.name == disk)
+                .with_context(|| format!("no disk {disk}"))
+        };
+        let owner = get(&self.disk)?;
+        let base = get(&self.base)?;
+        persisted(owner)?;
+        persisted(base)?;
+        let was = frozen(owner);
+        let prefix = frozen(base);
         ensure!(
             owner.size == base.size
                 && owner.size > 0
@@ -251,7 +283,17 @@ impl Options {
                 && was.starts_with(&prefix),
             "base must have the same size and be an earlier chain of this disk"
         );
+        let shared: HashSet<_> = volumes
+            .iter()
+            .filter(|v| v.name != self.disk)
+            .flat_map(|v| v.chain.iter().map(|l| &l.layer))
+            .collect();
         let tail = &owner.chain[prefix.len()..];
+        let held: u64 = tail
+            .iter()
+            .filter(|l| shared.contains(&l.layer))
+            .map(|l| u64::from(l.segments))
+            .sum();
         let segments: u64 = tail.iter().map(|l| u64::from(l.segments)).sum();
         println!(
             "{}  {} frozen layers  {} MiB",
@@ -260,16 +302,19 @@ impl Options {
             owner.size >> 20
         );
         println!(
-            "Keep {} base layers. Replace {} layers ({} pool segments before sharing).",
+            "Keep {} base layers. Replace {} newer layers.",
             prefix.len(),
-            was.len() - prefix.len(),
-            segments
+            was.len() - prefix.len()
         );
         ensure!(
             was.len() > prefix.len() + 1,
             "no chain to compact above this point"
         );
-        Ok(owner)
+        println!(
+            "{} segments exclusive to this disk, {held} shared. Savings depend on the new overlay.",
+            segments - held
+        );
+        Ok(owner.clone())
     }
 
     pub async fn run(self, config: &Path) -> Result<()> {
@@ -278,6 +323,9 @@ impl Options {
             println!("Preview only. Use --apply to copy and verify while the machine sleeps.");
             return Ok(());
         }
+        let before = frozen(&owner).len();
+        let pool = pool_used()?;
+        let start = Instant::now();
         let mut scratch = Scratch::default();
         let result = match self.verified(config, &mut scratch, owner).await {
             Ok(proposal) => {
@@ -288,6 +336,9 @@ impl Options {
             }
             Err(error) => Err(error),
         };
+        if result.is_ok() {
+            println!("Replacement committed. Removing scratch disks.");
+        }
         let cleanup = scratch.clean(config).await;
         if let Err(error) = cleanup {
             eprintln!("Cleanup incomplete: {error:#}");
@@ -295,11 +346,20 @@ impl Options {
             return Err(error);
         }
         result?;
-        let after = look(config, &self.disk).await?;
+        println!("Scratch disks removed.");
+        let after = look(config, &self.disk)
+            .await
+            .context("read the committed chain")?;
         println!(
-            "Repacked {}  {} frozen layers. Scratch disks removed.",
-            self.disk,
-            frozen(&after).len()
+            "Frozen layers  {before} → {}   ·   {:.1} s",
+            frozen(&after).len(),
+            start.elapsed().as_secs_f64()
+        );
+        let current = pool_used().context("read pool use after commit")?;
+        println!("Pool in use    {} → {} MiB", pool >> 20, current >> 20);
+        println!(
+            "Owner left asleep. Wake with vx machine wake {} --wait",
+            self.machine
         );
         Ok(())
     }
