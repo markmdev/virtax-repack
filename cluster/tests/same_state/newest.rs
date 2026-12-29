@@ -26,7 +26,7 @@ fn newest_changes(seed: u64) -> Vec<proto::Change> {
             change: Some(change),
         }
         .encode_to_vec();
-        let change = proto::Change::decode(wire.as_slice()).unwrap();
+        let change = proto::Change::decode(wire.as_slice()).expect("decode generated change");
         log.push(change.clone());
         adapter::apply(state, change)
     };
@@ -45,7 +45,10 @@ fn newest_changes(seed: u64) -> Vec<proto::Change> {
         })
         .collect::<Vec<_>>();
     for (machine, disk) in machines {
-        let volume = state.table::<Volumes>().get(&disk).unwrap();
+        let volume = state
+            .table::<Volumes>()
+            .get(&disk)
+            .expect("attached disk volume");
         if let Some(worker) = &volume.held {
             let release = proto::reported::Dropped {
                 node: worker.clone(),
@@ -59,7 +62,10 @@ fn newest_changes(seed: u64) -> Vec<proto::Change> {
                 }),
             );
         }
-        let volume = state.table::<Volumes>().get(&disk).unwrap();
+        let volume = state
+            .table::<Volumes>()
+            .get(&disk)
+            .expect("released disk volume");
         let size = volume.size;
         let was = volume
             .chain

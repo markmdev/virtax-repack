@@ -52,7 +52,7 @@ repack_control layers "$disk"
 repack_control repack "$machine" "$disk" --base "$base" --helper "$helper"
 ```
 
-The default is a read-only preview. It reports the number of frozen layers, the base to keep, and how many segments the newer layers hold exclusively or share with other disks. If storage is still releasing the disk, wait for `OPEN` and `HELD` to clear and preview again. A new overlay also consumes space. Shared layers may yield no savings.
+The default is a read-only preview. It reports the number of frozen layers, the base to keep, and how many segments the newer layers hold exclusively or share with other disks. Preview checks cluster metadata only; `--apply` refuses disks with visible partitions or holders and cleans up. If storage is still releasing the disk, wait for `OPEN` and `HELD` to clear and preview again. A new overlay also consumes space. Shared layers may yield no savings.
 
 ```bash
 repack_control repack "$machine" "$disk" --base "$base" --helper "$helper" --apply

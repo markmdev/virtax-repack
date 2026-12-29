@@ -105,7 +105,6 @@ fn frozen_into(state: &mut State, disk: &str, live: &str) {
         Reported::Frozen(proto::reported::Frozen {
             frozen: disk.into(),
             live: live.into(),
-            ..Default::default()
         }),
     ));
 }
@@ -675,4 +674,32 @@ fn live_segments_or_a_changed_staging_chain_refuse_the_swap() {
     whole(&mut state, &live);
     refused(ask(&mut state, stale));
     assert_eq!(chain(&state, "d1"), before);
+}
+
+#[test]
+fn incomplete_frozen_layer_without_segments_refuses_the_swap() {
+    for disk in ["stage", "d1"] {
+        let mut state = ready();
+        frozen_into(&mut state, disk, "gap-next");
+        assert!(copy_refused(&state, disk).is_none());
+        let before = chain(&state, "d1");
+        let proposal = swap(&state);
+        refused(ask(&mut state, proposal));
+        assert_eq!(chain(&state, "d1"), before);
+    }
+}
+
+#[test]
+fn sealed_live_segments_refuse_the_swap() {
+    for disk in ["stage", "d1"] {
+        let mut state = ready();
+        let live = chain(&state, disk).pop().expect("live layer");
+        grant(&mut state, 960, Name::Disk(live.clone()));
+        whole(&mut state, &live);
+        assert!(copy_refused(&state, disk).is_none());
+        let before = chain(&state, "d1");
+        let proposal = swap(&state);
+        refused(ask(&mut state, proposal));
+        assert_eq!(chain(&state, "d1"), before);
+    }
 }
