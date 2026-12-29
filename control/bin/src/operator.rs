@@ -1,3 +1,5 @@
+pub mod repack;
+
 use std::path::Path;
 
 use anyhow::{Context, bail};
@@ -131,6 +133,23 @@ pub async fn empty(config: &Path, layer: String) -> anyhow::Result<()> {
         }
         Outcome::Refused(refusal) => bail!("the cluster refused: {}", refusal.reason),
     }
+}
+
+pub async fn places(config: &Path, disk: String) -> anyhow::Result<()> {
+    let answer = nodes(config)?
+        .volumes(VolumesRequest {
+            of: Some(volumes_request::Of::Places(disk.clone())),
+        })
+        .await?
+        .into_inner();
+    if answer.volumes.is_empty() {
+        bail!("no disk {disk}");
+    }
+    println!("POOL\tOFFSET");
+    for place in answer.places {
+        println!("{}\t{}", place.on, place.at);
+    }
+    Ok(())
 }
 
 pub async fn layers(config: &Path, disk: Option<String>, not_whole: bool) -> anyhow::Result<()> {
@@ -316,6 +335,7 @@ mod emptiable_tests {
 
     fn volume(open: Option<&str>, held: Option<&str>, live: bool, segments: u32) -> VolumeLook {
         VolumeLook {
+            size: 1024,
             name: String::from("dsk_1"),
             open: open.map(String::from),
             held: held.map(String::from),

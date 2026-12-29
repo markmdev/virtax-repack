@@ -102,6 +102,10 @@ enum Command {
     Compact,
     /// Mark a frozen disk layer that nothing was ever written to as empty and whole
     Empty { layer: String },
+    #[command(
+        about = "Compact a hibernated disk against a retained point. Preview unless --apply is given."
+    )]
+    Repack(operator::repack::Options),
     /// Show a disk's layers as this control node's state has them: each frozen or live, whole or not, its segments, and which worker has the disk open or still holds it; with no disk, every disk's
     Layers {
         /// The disk; every disk when left out
@@ -109,6 +113,9 @@ enum Command {
         /// Only the frozen layers that are not whole and have nothing in the pool, one line each with its disk: those an operator may record empty once no worker holds their disk
         #[arg(long)]
         not_whole: bool,
+        #[arg(help = "List allocated pool addresses for one disk, in bytes")]
+        #[arg(long, requires = "disk", conflicts_with = "not_whole")]
+        places: bool,
     },
     /// Read the node's configuration as a start does, and say "ok" or why it cannot be used, with none of its values
     CheckConfig {
@@ -178,9 +185,15 @@ async fn main() -> ExitCode {
                 Command::Revoke { key } => operator::revoke(&config, key).await,
                 Command::Compact => operator::compact(&config).await,
                 Command::Empty { layer } => operator::empty(&config, layer).await,
-                Command::Layers { disk, not_whole } => {
-                    operator::layers(&config, disk, not_whole).await
-                }
+                Command::Repack(options) => options.run(&config).await,
+                Command::Layers {
+                    disk: Some(disk),
+                    places: true,
+                    ..
+                } => operator::places(&config, disk).await,
+                Command::Layers {
+                    disk, not_whole, ..
+                } => operator::layers(&config, disk, not_whole).await,
                 Command::CheckConfig { others } => {
                     return virtax_program::checked::config_checked(checked(&config, &others));
                 }
