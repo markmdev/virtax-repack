@@ -234,6 +234,7 @@ message Change {
     HasSaid has_said = 121;
     Pin pin = 122;
     PinnedSaid pinned_said = 123;
+    ReplaceFrozen replace_frozen = 125;
   }
 }
 

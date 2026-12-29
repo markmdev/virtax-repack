@@ -894,6 +894,7 @@ fn applied(state: &mut State, change: Change) -> Applied {
             changed_disk(state, &change.disk, |disk| update(disk, change.described))?
         }
         Change::RemoveDisk(change) => remove_disk(state, change),
+        Change::ReplaceFrozen(change) => repack::replace_frozen(state, change),
         Change::CreateMachine(change) => create_machine(state, change),
         Change::UpdateMachine(change) => change_machine(state, &change.machine, |machine| {
             update(machine, change.described)
@@ -2172,58 +2173,8 @@ fn capture_refused_in_any_words(state: &State, machine: &str) -> Option<Refusal>
 /// The volumes of a disk, those whose chain has a layer, or every volume
 /// when neither is given, as `state` has them: who has each open or still holds it, and each layer of its chain,
 /// live or frozen, whole or not, and how many segments it has.
-pub fn volumes_looked(
-    state: &State,
-    of: Option<&proto::volumes_request::Of>,
-) -> Vec<proto::VolumeLook> {
-    use proto::volumes_request::Of;
-    let volumes = state.table::<Volumes>();
-    let matched: Vec<&proto::Volume> = match of {
-        Some(Of::Disk(disk)) => volumes.get(disk).into_iter().collect(),
-        Some(Of::Layer(layer)) => volumes
-            .by_in_order::<VolumeByLayer>(layer.clone()..=layer.clone())
-            .collect(),
-        None => volumes.in_order().collect(),
-    };
-    let named: HashSet<proto::StoredLayerName> = matched
-        .iter()
-        .flat_map(|volume| volume.chain.iter().map(|known| disk_layer(&known.layer)))
-        .collect();
-    let whole: HashSet<&proto::StoredLayerName> = named
-        .iter()
-        .filter(|layer| whole_layer(state, layer))
-        .collect();
-    let segments = places_of(state, &named);
-    matched
-        .into_iter()
-        .map(|volume| proto::VolumeLook {
-            name: volume.name.clone(),
-            open: volume.open.clone(),
-            held: volume.held.clone(),
-            chain: volume
-                .chain
-                .iter()
-                .map(|known| {
-                    let name = disk_layer(&known.layer);
-                    proto::LayerLook {
-                        layer: known.layer.clone(),
-                        live: known.is() == Is::Live,
-                        whole: whole.contains(&name),
-                        segments: segments.get(&name).copied().unwrap_or(0),
-                    }
-                })
-                .collect(),
-        })
-        .collect()
-}
-
-/// How many of the pool's places name each of `layers`, held or sealed.
-fn places_of<'a>(
-    state: &'a State,
-    layers: &HashSet<proto::StoredLayerName>,
-) -> HashMap<&'a proto::StoredLayerName, u32> {
-    state.segments().count_each(layers)
-}
+pub use volumes::volumes_looked;
+pub(crate) mod volumes;
 
 fn frozen_layers(state: &mut State, disk: &str, live: &str) -> Vec<proto::ChainLayer> {
     let Some(known) = volume(state, disk) else {
@@ -6701,6 +6652,7 @@ mod holds_nothing;
 mod reached;
 #[cfg(test)]
 mod reached_tests;
+mod repack;
 
 pub(crate) mod images;
 pub mod made_empty;

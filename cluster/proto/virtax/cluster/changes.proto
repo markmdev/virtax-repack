@@ -1044,3 +1044,14 @@ message PinLacking {
   StoredLayerName layer = 1;
   optional uint64 lacks = 2;
 }
+
+// The frozen layers of a hibernated machine's disk replaced by a staged disk's.
+message ReplaceFrozen {
+  string disk = 1;
+  string staged = 2;
+  // The frozen layers of each, bottom up, as they were when compared.
+  repeated string was = 3;
+  repeated string put = 4;
+  uint64 size = 5;
+  string machine = 6;
+}

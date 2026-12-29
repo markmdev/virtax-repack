@@ -98,6 +98,7 @@ const NEVER_TAKEN_AT_FIVE: &[&str] = &[
     "virtax.cluster.CertificateJudged.verdict=chain",
     "virtax.cluster.CertificateJudged.verdict=why",
     "virtax.cluster.Change.change=judge_certificates",
+    "virtax.cluster.Change.change=replace_frozen",
 ];
 
 /// Kinds of change a log at rules 5 makes but no run applies, with why.
@@ -488,6 +489,9 @@ fn every_kind() -> Vec<String> {
         .collect()
 }
 
+#[path = "same_state/newest.rs"]
+mod newest;
+
 #[test]
 fn every_kind_of_change_the_protocol_has_is_made_over_the_fixtures_seeds() {
     let kinds = every_kind();
@@ -507,12 +511,7 @@ fn every_kind_of_change_the_protocol_has_is_made_over_the_fixtures_seeds() {
     // A kind made only from newer rules is made by a log made for the newest
     // this build applies: never made is judged over both, listed as never
     // made over the fixtures' rules alone, as NOT_MADE says of each.
-    let mut made_newest: std::collections::BTreeSet<String> = Default::default();
-    for seed in SEEDS {
-        for change in generator::generated(seed, steps(seed), virtax_cluster::APPLIES.to) {
-            made_newest.insert(kind(&change));
-        }
-    }
+    let made_newest = newest::kinds();
     let unknown: Vec<&String> = made.keys().filter(|kind| !kinds.contains(kind)).collect();
     assert!(
         unknown.is_empty(),
