@@ -1,0 +1,4 @@
+Cargo.lock linguist-generated
+**/Cargo.lock linguist-generated
+**/package-lock.json linguist-generated
+**/vendor/** linguist-vendored
