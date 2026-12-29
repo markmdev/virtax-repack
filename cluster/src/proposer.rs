@@ -1738,8 +1738,8 @@ impl nodes_server::Nodes for Nodes {
         request: Request<crate::proto::VolumesRequest>,
     ) -> Result<Response<crate::proto::VolumesAnswer>, Status> {
         let of = request.into_inner().of;
-        let volumes = crate::apply::volumes_looked(&self.repository.agreed().1, of.as_ref());
-        Ok(Response::new(crate::proto::VolumesAnswer { volumes }))
+        let answer = crate::apply::volumes::answer(&self.repository.agreed().1, of.as_ref());
+        Ok(Response::new(answer))
     }
 
     async fn here(&self, request: Request<HereRequest>) -> Result<Response<HereAnswer>, Status> {

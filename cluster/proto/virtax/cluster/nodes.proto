@@ -75,11 +75,14 @@ message VolumesRequest {
   oneof of {
     string disk = 1;
     string layer = 2;
+    // Like disk, including the pool addresses for an allocation audit.
+    string places = 3;
   }
 }
 
 message VolumesAnswer {
   repeated VolumeLook volumes = 1;
+  repeated SegmentAt places = 2;
 }
 
 message VolumeLook {
@@ -90,6 +93,7 @@ message VolumeLook {
   optional string held = 3;
   // Its chain from the bottom up, the live layer last.
   repeated LayerLook chain = 4;
+  uint64 size = 5;
 }
 
 message LayerLook {

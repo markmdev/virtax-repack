@@ -42,10 +42,11 @@ fn walked(state: &State, of: Option<&Of>) -> Vec<proto::VolumeLook> {
         .in_order()
         .filter(|volume| match of {
             None => true,
-            Some(Of::Disk(disk)) => volume.name == *disk,
+            Some(Of::Disk(disk) | Of::Places(disk)) => volume.name == *disk,
             Some(Of::Layer(layer)) => volume.chain.iter().any(|known| known.layer == *layer),
         })
         .map(|volume| proto::VolumeLook {
+            size: volume.size,
             name: volume.name.clone(),
             open: volume.open.clone(),
             held: volume.held.clone(),
